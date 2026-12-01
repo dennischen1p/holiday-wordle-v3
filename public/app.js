@@ -191,7 +191,8 @@ document.addEventListener("keydown", (event) => {
 
 async function loadLeaderboard() {
   const data = await api("/api/leaderboard");
-  $("leaderboard-stats").textContent = `${data.participants} played | ${data.solved} solved | Top ${data.winnerCount} win Bonusly`;
+  $("leaderboard-stats").textContent = `${data.participants} played | ${data.solved} solved`;
+  $("prize-rules").textContent = `Solve in six tries: $${data.solvePrize} Bonusly | Solve on the first try: $${data.firstTryPrize} Bonusly`;
   const list = $("leaderboard-list");
   list.replaceChildren();
   if (!data.leaders.length) {

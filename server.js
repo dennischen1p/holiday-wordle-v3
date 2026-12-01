@@ -32,10 +32,13 @@ const LOCAL_DEV = process.env.LOCAL_DEV === "true";
 const MAX_ATTEMPTS = 6;
 const WORD_LIST_URL =
   process.env.WORD_LIST_URL || "https://raw.githubusercontent.com/tabatkins/wordle-list/main/words";
-const WINNER_PRIZES = (process.env.WINNER_PRIZES || "5,3,2")
-  .split(",")
-  .map((value) => Number(value.trim()))
-  .filter((value) => Number.isFinite(value) && value > 0);
+const SOLVE_PRIZE = Number(process.env.SOLVE_PRIZE || 2);
+const FIRST_TRY_PRIZE = Number(process.env.FIRST_TRY_PRIZE || 5);
+
+function prizeFor(solved, attempts) {
+  if (!solved) return 0;
+  return attempts === 1 ? FIRST_TRY_PRIZE : SOLVE_PRIZE;
+}
 const SESSION_COOKIE = "holiday_wordle_session";
 const ADMIN_COOKIE = "holiday_wordle_admin";
 const SESSION_DAYS = 7;
@@ -246,7 +249,7 @@ async function getAdminResults() {
   return rows.map((row) => {
     const attempts = Number(row.attempts || 0);
     const rank = row.solved ? (solvedRank += 1) : null;
-    const prize = rank !== null && rank <= WINNER_PRIZES.length ? WINNER_PRIZES[rank - 1] : 0;
+    const prize = prizeFor(row.solved, attempts);
     let status = "Opened only";
     if (row.solved) status = "Solved";
     else if (row.completed) status = "Not solved";
@@ -389,7 +392,7 @@ app.get("/api/leaderboard", requireUser, async (req, res, next) => {
        FROM wordle_games
        WHERE puzzle_id = $1 AND solved
        ORDER BY cardinality(guesses) ASC, completed_at ASC
-       LIMIT 25`,
+       LIMIT 200`,
       [PUZZLE_ID],
     );
     const stats = await pool.query(
@@ -407,11 +410,12 @@ app.get("/api/leaderboard", requireUser, async (req, res, next) => {
         attempts: Number(row.attempts),
         completedAt: row.completed_at,
         isYou: row.email === req.user.email,
-        prize: index < WINNER_PRIZES.length ? WINNER_PRIZES[index] : 0,
+        prize: prizeFor(true, Number(row.attempts)),
       })),
       participants: Number(stats.rows[0].participants),
       solved: Number(stats.rows[0].solved),
-      winnerCount: WINNER_PRIZES.length,
+      solvePrize: SOLVE_PRIZE,
+      firstTryPrize: FIRST_TRY_PRIZE,
     });
   } catch (error) {
     next(error);
