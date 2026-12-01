@@ -111,3 +111,6 @@ tr:last-child td { border-bottom: 0; }
 .admin-login-form { max-width: 460px; margin: 14px auto 0; text-align: left; }
 .admin-login-form div { display: flex; flex-wrap: wrap; gap: 10px; }
 .admin-login-form input { flex: 1 1 220px; width: auto; border-radius: 999px; }
+
+.leaderboard-list li.winner { border-color: var(--blue); }
+.prize { grid-column: 2 / 4; justify-self: start; border-radius: 999px; background: var(--blue-50); color: var(--blue-dark); padding: 2px 10px; font-size: 14px; font-weight: 500; }

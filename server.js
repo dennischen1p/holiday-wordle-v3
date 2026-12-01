@@ -30,6 +30,12 @@ const ALLOWED_DOMAINS = new Set(
 );
 const LOCAL_DEV = process.env.LOCAL_DEV === "true";
 const MAX_ATTEMPTS = 6;
+const WORD_LIST_URL =
+  process.env.WORD_LIST_URL || "https://raw.githubusercontent.com/tabatkins/wordle-list/main/words";
+const WINNER_PRIZES = (process.env.WINNER_PRIZES || "5,3,2")
+  .split(",")
+  .map((value) => Number(value.trim()))
+  .filter((value) => Number.isFinite(value) && value > 0);
 const SESSION_COOKIE = "holiday_wordle_session";
 const ADMIN_COOKIE = "holiday_wordle_admin";
 const SESSION_DAYS = 7;
@@ -39,6 +45,25 @@ if (!/^[A-Z]{5}$/.test(ANSWER)) {
   process.exit(1);
 }
 VALID_WORDS.add(ANSWER);
+
+async function loadFullWordList() {
+  try {
+    const response = await fetch(WORD_LIST_URL, { signal: AbortSignal.timeout(10000) });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const text = await response.text();
+    let added = 0;
+    for (const word of text.split(/\s+/)) {
+      const upper = word.trim().toUpperCase();
+      if (/^[A-Z]{5}$/.test(upper) && !VALID_WORDS.has(upper)) {
+        VALID_WORDS.add(upper);
+        added += 1;
+      }
+    }
+    console.log(`Loaded full word list: ${VALID_WORDS.size} words (${added} added).`);
+  } catch (error) {
+    console.warn(`Could not load full word list, using bundled list of ${VALID_WORDS.size} words.`, error.message);
+  }
+}
 
 const pool = new pg.Pool({
   connectionString: DATABASE_URL,
@@ -217,10 +242,11 @@ async function getAdminResults() {
      ORDER BY solved DESC, cardinality(guesses) ASC, completed_at ASC NULLS LAST, name ASC`,
     [PUZZLE_ID],
   );
+  let solvedRank = 0;
   return rows.map((row) => {
     const attempts = Number(row.attempts || 0);
-    const participation = attempts > 0 ? 2 : 0;
-    const firstTry = row.solved && attempts === 1 ? 5 : 0;
+    const rank = row.solved ? (solvedRank += 1) : null;
+    const prize = rank !== null && rank <= WINNER_PRIZES.length ? WINNER_PRIZES[rank - 1] : 0;
     let status = "Opened only";
     if (row.solved) status = "Solved";
     else if (row.completed) status = "Not solved";
@@ -233,9 +259,8 @@ async function getAdminResults() {
       status,
       startedAt: row.started_at,
       completedAt: row.completed_at,
-      participationBonusly: participation,
-      firstTryBonusly: firstTry,
-      totalBonusly: participation + firstTry,
+      rank,
+      totalBonusly: prize,
     };
   });
 }
@@ -382,9 +407,11 @@ app.get("/api/leaderboard", requireUser, async (req, res, next) => {
         attempts: Number(row.attempts),
         completedAt: row.completed_at,
         isYou: row.email === req.user.email,
+        prize: index < WINNER_PRIZES.length ? WINNER_PRIZES[index] : 0,
       })),
       participants: Number(stats.rows[0].participants),
       solved: Number(stats.rows[0].solved),
+      winnerCount: WINNER_PRIZES.length,
     });
   } catch (error) {
     next(error);
@@ -409,9 +436,8 @@ app.get("/api/admin/results.csv", requireAdmin, async (_req, res, next) => {
       "Attempts",
       "Started at",
       "Completed at",
-      "Participation Bonusly",
-      "First-try Bonusly",
-      "Total Bonusly",
+      "Leaderboard rank",
+      "Bonusly prize",
     ];
     const lines = [header.join(",")].concat(
       results.map((row) =>
@@ -422,8 +448,7 @@ app.get("/api/admin/results.csv", requireAdmin, async (_req, res, next) => {
           row.attempts,
           row.startedAt?.toISOString?.() || row.startedAt,
           row.completedAt?.toISOString?.() || row.completedAt || "",
-          row.participationBonusly,
-          row.firstTryBonusly,
+          row.rank ?? "",
           row.totalBonusly,
         ]
           .map(csvCell)
@@ -461,6 +486,7 @@ app.use((error, _req, res, _next) => {
 });
 
 await pool.query(SCHEMA);
+await loadFullWordList();
 app.listen(PORT, () => {
   console.log(`Holiday Wordle listening on port ${PORT} for puzzle ${PUZZLE_ID}`);
 });

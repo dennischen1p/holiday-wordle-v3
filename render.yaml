@@ -19,6 +19,8 @@ services:
         sync: false
       - key: PUZZLE_ID
         value: day-1
+      - key: WINNER_PRIZES
+        value: "5,3,2"
       - key: ALLOWED_EMAIL_DOMAINS
         value: agilebits.com
 

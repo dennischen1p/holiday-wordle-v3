@@ -26,8 +26,12 @@ YEARN YIELD YOUNG YOUTH YUMMY
 ZEBRA ZESTY
 `;
 
+import { readFileSync } from "node:fs";
+
+const BUNDLED = readFileSync(new URL("./words.txt", import.meta.url), "utf8");
+
 export const VALID_WORDS = new Set(
-  WORDS.split(/\s+/)
+  `${WORDS}\n${BUNDLED}`.split(/\s+/)
     .map((word) => word.trim().toUpperCase())
     .filter((word) => /^[A-Z]{5}$/.test(word)),
 );

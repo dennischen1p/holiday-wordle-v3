@@ -191,7 +191,7 @@ document.addEventListener("keydown", (event) => {
 
 async function loadLeaderboard() {
   const data = await api("/api/leaderboard");
-  $("leaderboard-stats").textContent = `${data.participants} played | ${data.solved} solved`;
+  $("leaderboard-stats").textContent = `${data.participants} played | ${data.solved} solved | Top ${data.winnerCount} win Bonusly`;
   const list = $("leaderboard-list");
   list.replaceChildren();
   if (!data.leaders.length) {
@@ -214,6 +214,13 @@ async function loadLeaderboard() {
     score.className = "leader-score";
     score.textContent = `${leader.attempts} ${leader.attempts === 1 ? "try" : "tries"}`;
     item.append(rank, name, score);
+    if (leader.prize) {
+      item.classList.add("winner");
+      const prize = document.createElement("span");
+      prize.className = "prize";
+      prize.textContent = `Wins $${leader.prize} Bonusly`;
+      item.appendChild(prize);
+    }
     list.appendChild(item);
   }
 }
