@@ -32,6 +32,8 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
 .eyebrow { margin: 0 0 8px; color: var(--blue); font-size: 14px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; }
 h1 { margin: 0; font-size: clamp(32px, 6vw, 48px); line-height: 1.1; font-weight: 300; }
 h2 { margin: 0; font-size: 24px; line-height: 1.25; font-weight: 400; }
+.close-notice { display: inline-block; margin: 16px auto 0; padding: 8px 16px; border-radius: 999px; background: var(--blue-50); color: var(--blue-dark); font-size: 15px; font-weight: 500; }
+.close-notice.closed { background: var(--fog); color: var(--text); }
 .lead { max-width: 640px; margin: 14px auto 0; font-size: 17px; }
 .card { border: 1px solid var(--border); border-radius: 18px; background: var(--bg); padding: 22px; box-shadow: 0 8px 24px rgba(29, 29, 33, 0.06); }
 .signin { max-width: 520px; margin: 0 auto; text-align: center; }
@@ -79,6 +81,11 @@ th, td { padding: 11px 12px; border-bottom: 1px solid var(--border); text-align:
 th { background: var(--fog); font-weight: 500; }
 tr:last-child td { border-bottom: 0; }
 .reset-row { margin-top: 20px; }
+.deadline-box { margin-bottom: 20px; padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--blue-50); }
+.deadline-box h3 { margin: 0; font-size: 18px; font-weight: 500; }
+.deadline-box label { display: block; margin: 10px 0 6px; font-weight: 500; }
+.deadline-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.deadline-row input { min-height: 44px; border: 1px solid var(--border); border-radius: 999px; padding: 0 16px; background: var(--bg); color: var(--text); }
 .reset-row label { display: block; margin-bottom: 8px; font-weight: 500; }
 .reset-row div { display: flex; flex-wrap: wrap; gap: 10px; }
 .reset-row input { min-height: 44px; min-width: min(100%, 300px); border: 1px solid var(--border); border-radius: 999px; padding: 0 16px; }

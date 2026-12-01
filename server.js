@@ -32,6 +32,23 @@ const LOCAL_DEV = process.env.LOCAL_DEV === "true";
 const MAX_ATTEMPTS = 6;
 const WORD_LIST_URL =
   process.env.WORD_LIST_URL || "https://raw.githubusercontent.com/tabatkins/wordle-list/main/words";
+const ENV_CLOSES_AT = process.env.CLOSES_AT ? new Date(process.env.CLOSES_AT) : null;
+if (ENV_CLOSES_AT && Number.isNaN(ENV_CLOSES_AT.getTime())) {
+  console.error("CLOSES_AT must be a date like 2026-12-01T17:00:00-05:00");
+  process.exit(1);
+}
+
+async function getClosesAt() {
+  const { rows } = await pool.query("SELECT closes_at FROM wordle_settings WHERE puzzle_id = $1", [PUZZLE_ID]);
+  if (rows.length) return rows[0].closes_at ? new Date(rows[0].closes_at) : null;
+  return ENV_CLOSES_AT;
+}
+
+async function isClosed() {
+  const closesAt = await getClosesAt();
+  return Boolean(closesAt) && Date.now() >= closesAt.getTime();
+}
+
 const SOLVE_PRIZE = Number(process.env.SOLVE_PRIZE || 2);
 const FIRST_TRY_PRIZE = Number(process.env.FIRST_TRY_PRIZE || 5);
 
@@ -85,6 +102,12 @@ CREATE TABLE IF NOT EXISTS wordle_games (
   started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   completed_at TIMESTAMPTZ,
   UNIQUE (puzzle_id, email)
+);
+
+CREATE TABLE IF NOT EXISTS wordle_settings (
+  puzzle_id TEXT PRIMARY KEY,
+  closes_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 `;
 
@@ -278,11 +301,18 @@ app.get("/healthz", async (_req, res) => {
   res.json({ ok: true });
 });
 
-app.get("/api/config", (_req, res) => {
+app.get("/api/config", async (_req, res, next) => {
+  try {
+  const closesAt = await getClosesAt();
   res.json({
     allowedDomains: [...ALLOWED_DOMAINS],
     maxAttempts: MAX_ATTEMPTS,
+    closesAt: closesAt ? closesAt.toISOString() : null,
+    closed: Boolean(closesAt) && Date.now() >= closesAt.getTime(),
   });
+  } catch (error) {
+    next(error);
+  }
 });
 
 app.post("/api/auth/email", async (req, res, next) => {
@@ -325,12 +355,13 @@ app.get("/api/me", (req, res) => {
 
 app.get("/api/game", requireUser, async (req, res, next) => {
   try {
-    await ensureGame(pool, req.user);
+    const closed = await isClosed();
+    if (!closed) await ensureGame(pool, req.user);
     const { rows } = await pool.query(
       "SELECT * FROM wordle_games WHERE puzzle_id = $1 AND email = $2",
       [PUZZLE_ID, req.user.email],
     );
-    res.json({ game: serializeGame(rows[0]) });
+    res.json({ game: serializeGame(rows[0]), closed });
   } catch (error) {
     next(error);
   }
@@ -338,6 +369,17 @@ app.get("/api/game", requireUser, async (req, res, next) => {
 
 app.post("/api/guess", requireUser, async (req, res, next) => {
   const guess = String(req.body?.guess || "").trim().toUpperCase();
+  let closed;
+  try {
+    closed = await isClosed();
+  } catch (error) {
+    next(error);
+    return;
+  }
+  if (closed) {
+    res.status(403).json({ error: "This Wordle is closed. Submissions are no longer accepted.", closed: true });
+    return;
+  }
   if (!/^[A-Z]{5}$/.test(guess)) {
     res.status(400).json({ error: "Your guess must contain five letters." });
     return;
@@ -385,8 +427,9 @@ app.post("/api/guess", requireUser, async (req, res, next) => {
   }
 });
 
-app.get("/api/leaderboard", requireUser, async (req, res, next) => {
+app.get("/api/leaderboard", async (req, res, next) => {
   try {
+    const viewer = readSession(req);
     const leaders = await pool.query(
       `SELECT name, email, cardinality(guesses) AS attempts, completed_at
        FROM wordle_games
@@ -409,7 +452,7 @@ app.get("/api/leaderboard", requireUser, async (req, res, next) => {
         name: row.name,
         attempts: Number(row.attempts),
         completedAt: row.completed_at,
-        isYou: row.email === req.user.email,
+        isYou: Boolean(viewer) && row.email === viewer.email,
         prize: prizeFor(true, Number(row.attempts)),
       })),
       participants: Number(stats.rows[0].participants),
@@ -462,6 +505,38 @@ app.get("/api/admin/results.csv", requireAdmin, async (_req, res, next) => {
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="holiday-wordle-${PUZZLE_ID}.csv"`);
     res.send(lines.join("\n"));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get("/api/admin/settings", requireAdmin, async (_req, res, next) => {
+  try {
+    const closesAt = await getClosesAt();
+    res.json({ closesAt: closesAt ? closesAt.toISOString() : null });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/admin/settings", requireAdmin, async (req, res, next) => {
+  try {
+    const raw = req.body?.closesAt;
+    let closesAt = null;
+    if (raw !== null && raw !== undefined && raw !== "") {
+      closesAt = new Date(String(raw));
+      if (Number.isNaN(closesAt.getTime())) {
+        res.status(400).json({ error: "Please choose a valid date and time." });
+        return;
+      }
+    }
+    await pool.query(
+      `INSERT INTO wordle_settings (puzzle_id, closes_at, updated_at)
+       VALUES ($1, $2, NOW())
+       ON CONFLICT (puzzle_id) DO UPDATE SET closes_at = EXCLUDED.closes_at, updated_at = NOW()`,
+      [PUZZLE_ID, closesAt],
+    );
+    res.json({ closesAt: closesAt ? closesAt.toISOString() : null });
   } catch (error) {
     next(error);
   }

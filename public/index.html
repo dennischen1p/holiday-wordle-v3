@@ -23,6 +23,7 @@
         <p class="lead">
           Solve the five-letter holiday word in six attempts. Each person gets one game, and every guess is recorded.
         </p>
+        <p id="close-notice" class="close-notice hidden"></p>
       </section>
 
       <section id="signin-panel" class="card signin hidden" aria-labelledby="signin-title">
@@ -41,7 +42,7 @@
       </section>
 
       <div id="game-layout" class="layout hidden">
-        <section class="card game" aria-labelledby="game-title">
+        <section id="game-card" class="card game" aria-labelledby="game-title">
           <div class="game-header">
             <h2 id="game-title">Your game</h2>
             <span id="attempts" class="pill">Attempts: 0 of 6</span>
@@ -85,6 +86,20 @@
             <h2 id="admin-title">All results</h2>
           </div>
           <a class="primary-button link-button" href="/api/admin/results.csv">Download CSV</a>
+        </div>
+        <div class="deadline-box">
+          <h3>Submission deadline</h3>
+          <p id="deadline-current" class="small-text">Loading...</p>
+          <label for="deadline-input">Close submissions at <span id="deadline-tz"></span></label>
+          <div class="deadline-row">
+            <input id="deadline-input" type="datetime-local" />
+            <button id="deadline-save" class="primary-button" type="button">Save deadline</button>
+          </div>
+          <div class="deadline-row">
+            <button id="deadline-close-now" class="secondary-button" type="button">Close now</button>
+            <button id="deadline-clear" class="secondary-button" type="button">Remove deadline</button>
+          </div>
+          <p id="deadline-message" class="small-text" aria-live="polite"></p>
         </div>
         <div class="table-wrap">
           <table>

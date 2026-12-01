@@ -2,6 +2,7 @@ const state = {
   config: null,
   user: null,
   isAdmin: false,
+  closed: false,
   game: null,
   current: "",
   busy: false,
@@ -78,7 +79,13 @@ async function startGame() {
   const data = await api("/api/game");
   state.game = data.game;
   renderGame();
-  if (state.game.solved) {
+  if (state.closed && !state.game.completed) {
+    setMessage(
+      state.game.attempts > 0
+        ? "This Wordle is closed. Your game was not finished before the deadline."
+        : "This Wordle is closed. Thanks for checking in!",
+    );
+  } else if (state.game.solved) {
     setMessage(`You solved it in ${state.game.attempts} of ${state.game.maxAttempts} attempts. Your result is recorded.`);
   } else if (state.game.completed) {
     setMessage("You have used all six attempts. Your result is recorded.");
@@ -129,7 +136,7 @@ function renderGame() {
     button.type = "button";
     button.className = `key ${statuses[key] || ""} ${key.length > 1 ? "wide" : ""} ${key === "ENTER" ? "enter" : ""}`;
     button.textContent = key === "DELETE" ? "Delete" : key === "ENTER" ? "Enter" : key;
-    button.disabled = game.completed || state.busy;
+    button.disabled = game.completed || state.busy || state.closed;
     button.setAttribute("aria-label", key.length > 1 ? key.toLowerCase() : `Letter ${key}`);
     button.addEventListener("click", () => handleKey(key));
     keyboard.appendChild(button);
@@ -161,6 +168,7 @@ async function submitGuess() {
     await Promise.all([loadLeaderboard(), state.isAdmin ? loadAdmin() : Promise.resolve()]);
   } catch (error) {
     if (error.data?.game) state.game = error.data.game;
+    if (error.data?.closed) markClosed();
     setMessage(error.message);
   } finally {
     state.busy = false;
@@ -169,7 +177,7 @@ async function submitGuess() {
 }
 
 function handleKey(key) {
-  if (!state.game || state.game.completed || state.busy) return;
+  if (!state.game || state.game.completed || state.busy || state.closed) return;
   if (key === "ENTER") {
     submitGuess();
     return;
@@ -266,7 +274,7 @@ async function openAdmin() {
   state.isAdmin = true;
   show("admin-login", false);
   show("admin-panel", true);
-  await loadAdmin();
+  await Promise.all([loadAdmin(), loadDeadline()]);
 }
 
 $("admin-toggle").addEventListener("click", () => {
@@ -306,14 +314,132 @@ $("reset-button").addEventListener("click", async () => {
   }
 });
 
+function formatCloseTime(iso) {
+  return new Date(iso).toLocaleString(undefined, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  });
+}
+
+function markClosed() {
+  if (state.closed) return;
+  state.closed = true;
+  const notice = $("close-notice");
+  notice.textContent = "This Wordle is closed. Thanks for playing!";
+  notice.classList.add("closed");
+  show("close-notice", true);
+  if (!state.user) {
+    show("signin-panel", false);
+    show("game-layout", true);
+    show("game-card", false);
+    loadLeaderboard();
+  } else if (state.game) {
+    if (!state.game.completed) setMessage("This Wordle is closed. Submissions are no longer accepted.");
+    renderGame();
+  }
+}
+
+function applyClosing(config) {
+  const closesAt = config.closesAt;
+  const closedNow = config.closed || (closesAt && Date.now() >= new Date(closesAt).getTime());
+  if (closedNow) {
+    markClosed();
+    return;
+  }
+  if (state.closed) {
+    window.location.reload();
+    return;
+  }
+  const notice = $("close-notice");
+  if (closesAt) {
+    notice.textContent = `Submissions close ${formatCloseTime(closesAt)}`;
+    notice.classList.remove("closed");
+    show("close-notice", true);
+  } else {
+    show("close-notice", false);
+  }
+}
+
+async function refreshClosing() {
+  try {
+    state.config = await api("/api/config");
+    applyClosing(state.config);
+  } catch {
+    // Keep the current state if the check fails.
+  }
+}
+
+function setupClosing() {
+  applyClosing(state.config);
+  setInterval(refreshClosing, 15000);
+}
+
+function toLocalInputValue(iso) {
+  const date = new Date(iso);
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function renderDeadline(closesAt) {
+  $("deadline-current").textContent = closesAt
+    ? `Current deadline: ${formatCloseTime(closesAt)}${Date.now() >= new Date(closesAt).getTime() ? " (closed)" : ""}`
+    : "No deadline set. Submissions are open.";
+  $("deadline-input").value = closesAt ? toLocalInputValue(closesAt) : "";
+}
+
+async function loadDeadline() {
+  $("deadline-tz").textContent = `(${Intl.DateTimeFormat().resolvedOptions().timeZone.replace(/_/g, " ")})`;
+  const data = await api("/api/admin/settings");
+  renderDeadline(data.closesAt);
+}
+
+async function saveDeadline(closesAt, successText) {
+  $("deadline-message").textContent = "";
+  try {
+    const data = await api("/api/admin/settings", {
+      method: "POST",
+      body: JSON.stringify({ closesAt }),
+    });
+    renderDeadline(data.closesAt);
+    $("deadline-message").textContent = successText;
+    await refreshClosing();
+  } catch (error) {
+    $("deadline-message").textContent = error.message;
+  }
+}
+
+$("deadline-save").addEventListener("click", () => {
+  const value = $("deadline-input").value;
+  if (!value) {
+    $("deadline-message").textContent = "Choose a date and time first.";
+    return;
+  }
+  saveDeadline(new Date(value).toISOString(), "Deadline saved.");
+});
+
+$("deadline-close-now").addEventListener("click", () => {
+  if (!window.confirm("Close submissions now? No one will be able to submit guesses.")) return;
+  saveDeadline(new Date().toISOString(), "Submissions are now closed.");
+});
+
+$("deadline-clear").addEventListener("click", () => {
+  if (!window.confirm("Remove the deadline and reopen submissions?")) return;
+  saveDeadline(null, "Deadline removed. Submissions are open.");
+});
+
 async function init() {
   try {
     state.config = await api("/api/config");
     const me = await api("/api/me");
     state.user = me.user;
     if (me.isAdmin) await openAdmin();
+    setupClosing();
     if (state.user) await startGame();
-    else renderSignIn();
+    else if (!state.closed) renderSignIn();
   } catch (error) {
     show("signin-panel", true);
     $("signin-error").textContent = error.message;
